@@ -53,7 +53,7 @@ fi
 say ".venv-gui (runs PropView.app)"
 [ -x .venv-gui/bin/python ] || "$PY" -m venv .venv-gui
 .venv-gui/bin/python -m pip install -q --upgrade pip
-.venv-gui/bin/python -m pip install -q pyobjc-framework-Cocoa
+.venv-gui/bin/python -m pip install -q pyobjc-framework-Cocoa pyobjc-framework-WebKit
 
 say "Native screen capture helper (lower latency, 100 fps)"
 if xcrun -f swiftc >/dev/null 2>&1; then

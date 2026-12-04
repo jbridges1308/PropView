@@ -13,9 +13,11 @@ App log: ~/Library/Logs/Goggles/app.log. Stream log: ~/Library/Logs/Goggles/stre
 """
 import ctypes
 import getpass
+import json
 import os
 import re
 import select
+import time
 import signal
 import subprocess
 import sys
@@ -24,10 +26,19 @@ from pathlib import Path
 import objc
 from AppKit import (NSAlert, NSAlertFirstButtonReturn, NSApplication,
                     NSApplicationActivationPolicyRegular, NSModalPanelRunLoopMode)
-from Foundation import NSObject, NSRunLoop, NSTimer
+from Foundation import NSObject, NSRunLoop, NSTimer  # noqa: F401  (NSTimer: also the window's 1 s update)
 from PyObjCTools import AppHelper
 
 ROOT = Path(__file__).resolve().parent.parent
+try:        # the PropView window (mac/ui/index.html); without WebKit the app falls back to its dialogs
+    from AppKit import NSAppearance, NSBackingStoreBuffered, NSColor, NSMakeRect, NSWindow
+    from Foundation import NSURL
+    from WebKit import WKWebView, WKWebViewConfiguration
+    HAVE_WEBKIT = True
+except Exception:  # noqa: BLE001
+    HAVE_WEBKIT = False
+UI_HTML = ROOT / 'mac' / 'ui' / 'index.html'
+GITHUB_URL = 'https://github.com/jbridges1308/PropView'
 sys.path.insert(0, str(ROOT / 'mac'))
 sys.path.insert(0, str(ROOT / 'orchestrator'))
 import _macenv  # noqa: E402
@@ -158,6 +169,47 @@ def log_tail(n=12):
     return '\n'.join(lines[-n:]) or '(empty log)'
 
 
+def read_stats(kind):
+    """Latest numbers from the stream log: fps shown, Mbit/s and the delay parts (ms); None when unknown."""
+    out = dict(fps=None, mbit=None, mac=None, usb=None, goggles=None)
+    try:
+        with open(STREAM_LOG, 'rb') as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8000))
+            text = f.read().decode('utf-8', 'replace')
+    except OSError:
+        return out
+
+    def num(pattern, line):
+        m = re.search(pattern, line)
+        return float(m.group(1)) if m else None
+    if kind == 'bridge':
+        lines = [ln for ln in text.splitlines() if ln.startswith('Sent ')]
+        if lines:
+            out['fps'] = num(r'Sent ([\d.]+) fps', lines[-1])
+        return out
+    lines = [ln for ln in text.splitlines() if ln.startswith('send ')]
+    if lines:
+        ln = lines[-1]
+        out.update(fps=num(r'\| shown ([\d.]+) fps', ln), mbit=num(r'\|\s+([\d.]+) Mbit/s', ln),
+                   mac=num(r'mac capture->sent p50 ([\d.]+)', ln), usb=num(r'lat p50 ([\d.]+)', ln),
+                   goggles=num(r'send->push p95 ([\d.]+) ms', ln))
+    return out
+
+
+if HAVE_WEBKIT:
+    class PVHandler(NSObject, protocols=[objc.protocolNamed('WKScriptMessageHandler')]):
+        """Commands from the window's page (window.webkit.messageHandlers.pv.postMessage)."""
+
+        def userContentController_didReceiveScriptMessage_(self, _ucc, message):
+            try:
+                body = message.body()
+                data = {str(k): body[k] for k in body.keys()} if body is not None else {}
+                _DELEGATE.ui_command(data)
+            except Exception as e:  # noqa: BLE001
+                _log('ui command failed:', repr(e))
+
+
 class GogglesDelegate(NSObject):
     def applicationDidFinishLaunching_(self, _note):
         self.proc = None
@@ -174,8 +226,160 @@ class GogglesDelegate(NSObject):
                 lid_sleep(False)
         except Exception:  # noqa: BLE001
             pass
-        # defer so launch finishes before the first dialog
-        self.performSelector_withObject_afterDelay_('run:', None, 0.2)
+        self.web = None
+        self.window = None
+        self.ui_error = None
+        self.kind_override = None
+        self.source = 'desktop'
+        self.fps = 100
+        self.started_at = None
+        self.live_title = ''
+        self.live_sub = ''
+        self._scan, self._scan_at = None, 0.0
+        # defer so launch finishes first; the window when WebKit is there, else the dialogs
+        use_window = HAVE_WEBKIT and UI_HTML.exists()
+        _log('ui:', 'window' if use_window else 'dialogs')
+        self.performSelector_withObject_afterDelay_('openWindow:' if use_window else 'run:', None, 0.2)
+
+    def applicationShouldTerminateAfterLastWindowClosed_(self, _app):
+        return self.window is not None
+
+    def openWindow_(self, _arg):
+        if not self._setup_ok():
+            self._quit()
+            return
+        try:
+            style = 1 | 2 | 4                                   # titled, closable, miniaturizable
+            w = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+                NSMakeRect(0, 0, 760, 640), style, NSBackingStoreBuffered, False)
+            w.setTitle_(APP_NAME)
+            w.setReleasedWhenClosed_(False)
+            w.setAppearance_(NSAppearance.appearanceNamed_('NSAppearanceNameDarkAqua'))
+            w.setBackgroundColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(0.086, 0.098, 0.118, 1.0))
+            cfg = WKWebViewConfiguration.alloc().init()
+            self.handler = PVHandler.alloc().init()
+            cfg.userContentController().addScriptMessageHandler_name_(self.handler, 'pv')
+            web = WKWebView.alloc().initWithFrame_configuration_(w.contentView().bounds(), cfg)
+            web.setAutoresizingMask_(18)                        # follows the window's width and height
+            try:
+                web.setValue_forKey_(False, 'drawsBackground')  # no white flash before the page paints
+            except Exception:  # noqa: BLE001
+                pass
+            w.setContentView_(web)
+            url = NSURL.fileURLWithPath_(str(UI_HTML))
+            web.loadFileURL_allowingReadAccessToURL_(url, url.URLByDeletingLastPathComponent())
+            w.center()
+            w.makeKeyAndOrderFront_(None)
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+            self.window, self.web = w, web
+            self.ui_timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+                1.0, self, 'uiTick:', None, True)
+        except Exception as e:  # noqa: BLE001
+            _log('window failed, using dialogs:', repr(e))
+            self.window = self.web = None
+            self._flow()
+
+    def uiTick_(self, _timer):
+        try:
+            self._push_state()
+        except Exception as e:  # noqa: BLE001
+            _log('ui tick failed:', repr(e))
+
+    @objc.python_method
+    def ui_command(self, d):
+        cmd = d.get('cmd')
+        _log('ui', cmd)
+        if cmd == 'start':
+            self._ui_start(str(d.get('mode') or 'display'), int(d.get('fps') or 100), float(d.get('zoom') or 1))
+        elif cmd == 'stop':
+            self._stop_hard()
+            self.started_at = None
+        elif cmd == 'restart' and self.proc is not None:
+            self._stop_soft()
+            self._start(self.source)
+        elif cmd == 'kind':
+            self.kind_override = 'bridge' if d.get('kind') == 'bridge' else 'g3'
+        elif cmd == 'logs':
+            subprocess.run(['open', str(LOG_DIR)])
+        elif cmd == 'credits':
+            subprocess.run(['open', GITHUB_URL])
+        self._push_state()
+
+    @objc.python_method
+    def _goggles_view(self):
+        """(kind, dict for the page) from the last USB scan."""
+        state, name = self._scan or ('none', None)
+        if state == 'none':
+            self.kind_override = None
+            return 'g3', dict(state='none', title='Looking for goggles\u2026', ready=False,
+                              detail='Plug them in with a USB data cable, then switch them on.')
+        if state == 'g3':
+            return 'g3', dict(state=state, title='DJI Goggles 3', ready=True,
+                              detail='USB \u00b7 %s \u00b7 head tracking available' % name)
+        if state == 'other':
+            if bridge_ready() and 'N3' not in (name or ''):
+                return 'bridge', dict(state=state, title=name, ready=True,
+                                      detail='Stock firmware \u00b7 streams in DJI Virtual Flight mode')
+            return 'g3', dict(state=state, title=name or 'DJI goggles', ready=False,
+                              detail='Not supported by this version; nothing is sent to them.')
+        kind = self.kind_override or 'g3'
+        return kind, dict(state=state, ready=True, choose=bridge_ready(),
+                          title='DJI Goggles Integra / Goggles 2' if kind == 'bridge' else 'DJI goggles',
+                          detail='USB device \u201c%s\u201d' % name)
+
+    @objc.python_method
+    def _ui_state(self):
+        now = time.monotonic()
+        if self.proc is not None and self.proc.poll() is not None:       # the stream ended by itself
+            code = self.proc.returncode
+            self.ui_error = 'The stream stopped (exit %s). End of the log:\n%s' % (code, log_tail(8))
+            _log('streamer exited with', code)
+            self._stop_hard()
+            self.started_at = None
+        streaming = self.proc is not None
+        if not streaming and (self._scan is None or now - self._scan_at > 2.0):
+            self._scan, self._scan_at = goggles_state(), now
+        kind, goggles = self._goggles_view()
+        if streaming:
+            goggles = dict(goggles, title=self.live_title or goggles.get('title'))
+        stats = read_stats(self.kind) if streaming else {}
+        secs = int(now - self.started_at) if self.started_at else 0
+        return dict(app=APP_NAME, version=APP_VERSION, developer=DEVELOPER, kind=self.kind if streaming else kind,
+                    goggles=goggles, streaming=streaming, starting=streaming and stats.get('fps') is None,
+                    lid=self.disp is not None, subtitle=self.live_sub, stats=stats, error=self.ui_error,
+                    elapsed='%d:%02d' % (secs // 60, secs % 60), busy=False)
+
+    @objc.python_method
+    def _push_state(self):
+        if self.web is None:
+            return
+        self.web.evaluateJavaScript_completionHandler_(
+            'window.pv && window.pv.update(%s)' % json.dumps(self._ui_state()), None)
+
+    @objc.python_method
+    def _ui_start(self, mode, fps, zoom):
+        if self.proc is not None:
+            return
+        self.ui_error = None
+        self._scan, self._scan_at = goggles_state(), time.monotonic()
+        kind, goggles = self._goggles_view()
+        if not goggles.get('ready'):
+            return
+        self.kind = kind
+        source = 'test' if (mode == 'test' and kind == 'g3') else 'desktop'
+        if source == 'desktop' and not self._screen_ok():
+            return
+        if mode == 'display' and not self._lid_mode_on():
+            return
+        self.zoom = zoom if mode == 'screen' else 1.0
+        self.fps = fps if fps in (50, 100) else 100
+        self.source = source
+        self.live_title = goggles.get('title') or 'the goggles'
+        self.live_sub = {'display': 'Goggles as display \u00b7 lid closed is fine \u00b7 Mac kept awake',
+                         'screen': 'My screen' + (' \u00b7 zoom %g\u00d7' % self.zoom if self.zoom > 1 else ''),
+                         'test': 'Test pattern'}.get(mode, '')
+        self._start(source)
+        self.started_at = time.monotonic()
 
     # any quit (Cmd-Q, Dock > Quit, our Quit button) cleans up and unfreezes the goggles
     def applicationWillTerminate_(self, _note):
@@ -183,7 +387,9 @@ class GogglesDelegate(NSObject):
 
     # clicking the Dock icon while already running re-runs the flow
     def applicationShouldHandleReopen_hasVisibleWindows_(self, _app, _flag):
-        if not (self.proc and self.proc.poll() is None):
+        if self.window is not None:
+            self.window.makeKeyAndOrderFront_(None)
+        elif not (self.proc and self.proc.poll() is None):
             self.run_(None)
         return True
 
@@ -269,6 +475,8 @@ class GogglesDelegate(NSObject):
             cmd = [PYTHON, LAUNCHER, '--source', source, '--no-restore']
             if self.zoom > 1.0 and not self.disp:
                 cmd += ['--zoom', str(self.zoom)]
+            if getattr(self, 'fps', 100) in (50, 100):
+                cmd += ['--fps', str(self.fps)]
             cwd = str(ROOT)
             self._ever_started = True
         _log('starting', self.kind, source, 'zoom', self.zoom)

@@ -69,6 +69,12 @@ if ! found; then
 fi
 echo "Goggles found on USB."
 
+# the PropView window needs WebKit for Python (added in 1.1; older setups lack it)
+if [ -x .venv-gui/bin/python ] && ! .venv-gui/bin/python -c 'import WebKit' 2>/dev/null; then
+  step "Adding the PropView window (once)"
+  .venv-gui/bin/python -m pip install -q pyobjc-framework-WebKit || echo "(not installed; PropView uses its dialogs)"
+fi
+
 # 5. Open the app (signed again first: macOS refuses an app whose files changed since it was signed)
 step "Opening PropView"
 chmod 755 mac/PropView.app/Contents/MacOS/Goggles
