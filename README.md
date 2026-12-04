@@ -8,15 +8,19 @@ become the Mac's display.
 
 ## Download
 
-**[⬇ Download PropView 1.1 for Mac](../../releases/latest/download/PropView-1.1-mac.zip)** · all versions:
-[Releases](../../releases)
+**[⬇ Download PropView 1.1 for Mac (.dmg)](../../releases/latest/download/PropView-1.1-mac.dmg)** · or the
+[.zip](../../releases/latest/download/PropView-1.1-mac.zip) · all versions: [Releases](../../releases)
 
-1. Unzip it and double-click **Start PropView.command**. The first time, macOS may say it is from an unidentified
-   developer: right-click it, choose **Open**, then **Open**.
-2. The first run installs what PropView needs (Homebrew, a few free tools, Apple's Command Line Tools) and builds
-   its fast capture. That takes a few minutes, once; after that it starts in seconds.
-3. Plug in your goggles with a data cable, switch them on, and choose what to send.
-4. Allow **Screen Recording** for PropView when macOS asks (System Settings → Privacy & Security).
+1. Open the .dmg and drag **PropView** into **Applications**, then open it.
+2. The first time, macOS says it cannot check PropView for malware: PropView is free and not signed through
+   Apple. Click **Done**, open **System Settings → Privacy & Security**, click **Open Anyway** next to PropView,
+   and confirm. Only needed once.
+3. PropView installs what it needs in a Terminal window (Homebrew, a few free tools, Apple's Command Line Tools)
+   and builds its fast capture: a few minutes, once. When it says **Setup done**, open PropView again.
+4. Plug in your goggles with a data cable, switch them on, and choose what to send. Allow **Screen Recording**
+   for PropView when macOS asks.
+
+With the .zip instead: unzip it and double-click **Start PropView.command** (same first-time steps).
 
 Requirements: a Mac with Apple Silicon, macOS 13 or newer (tested on macOS 15.8, MacBook Pro), and an internet
 connection for the first setup.

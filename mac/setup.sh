@@ -11,10 +11,15 @@ for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
   [ -x "$b" ] && eval "$("$b" shellenv)" && break
 done
 if ! command -v brew >/dev/null; then
-  echo "Homebrew is not installed. Install it first (it asks for your Mac password):"
-  echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
-  echo "Then run this script again:  bash \"$ROOT/mac/setup.sh\""
-  exit 1
+  echo "PropView needs Homebrew (free, https://brew.sh) for a few tools. Installing it asks for your Mac"
+  echo "password (you type it; nothing is shown) and also installs Apple's Command Line Tools."
+  read -r -p "Install Homebrew now? [Y/n] " a
+  case "$a" in [nN]*) echo "Cancelled. Run this again when you are ready."; exit 1;; esac
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || exit 1
+  for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    [ -x "$b" ] && eval "$("$b" shellenv)" && break
+  done
+  command -v brew >/dev/null || { echo "Homebrew did not install. See https://brew.sh"; exit 1; }
 fi
 BREW_PREFIX="$(brew --prefix)"
 
@@ -96,7 +101,7 @@ fi
 
 echo
 if [ "$FAIL" = 0 ]; then
-  echo "Setup done."
+  echo "Setup done. Open PropView again (or double-click Start PropView.command in a project folder)."
   echo "Next: run the no-goggles self-test:   bash \"$ROOT/mac/selftest_mac.sh\""
   echo "Then open mac/PropView.app (you can drag a copy to Applications or the Dock)."
 else

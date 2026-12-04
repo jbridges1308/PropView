@@ -10,7 +10,7 @@ Unofficial; not made or endorsed by DJI. DJI and the goggles' names are trademar
 
 ## Install and start
 
-Double-click **Start PropView.command**. The first run installs what it needs (Homebrew, a few tools,
+Download the .dmg, drag PropView into Applications and open it (or unzip the .zip and double-click **Start PropView.command**). The first run installs what it needs (Homebrew, a few tools,
 Apple's Command Line Tools) and builds the low-latency helpers; later runs take a few seconds.
 
 ## What's in 1.1

@@ -1,0 +1,20 @@
+PropView 1.1 for Mac, by Jonathan Bridges. Free and open source (AGPL-3.0).
+https://github.com/jbridges1308/PropView
+
+1. Drag PropView into the Applications folder, then open it from there.
+
+2. The first time, macOS says it cannot check PropView for malware (it is not sold through Apple, so it
+   has no Apple signature). Click Done, then open System Settings > Privacy & Security, scroll down and
+   click "Open Anyway" next to PropView, and confirm. Only needed once.
+
+3. PropView then installs what it needs in a Terminal window (a few minutes, once). When it says
+   "Setup done", open PropView again.
+
+4. Plug in your goggles, switch them on, and choose what to send. Allow Screen Recording for PropView
+   when macOS asks.
+
+DJI Goggles 3: USB-C data cable. Goggles Integra / Goggles 2: USB-A to USB-C cable, and open
+More > DJI Virtual Flight on the goggles.
+
+Not made or endorsed by DJI. Goggles 3 use a temporary service mode (undone by switching them off and on)
+that may affect your DJI warranty.

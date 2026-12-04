@@ -1,18 +1,36 @@
 #!/bin/bash
-# Goggles.app entry point: runs the dialog app (mac/menubar_app.py) on the GUI Python made by mac/setup.sh.
-REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
-# moved to /Applications or the Dock? setup.sh records where the project folder is
-if [ ! -f "$REPO/mac/menubar_app.py" ] && [ -f "$HOME/Library/Application Support/Goggles/repo-path" ]; then
-  REPO="$(cat "$HOME/Library/Application Support/Goggles/repo-path")"
-fi
+# PropView.app entry point: runs the dialog app (mac/menubar_app.py) on the GUI Python made by mac/setup.sh.
+# Two layouts:
+#  - standalone (from the DMG): the project is inside the app, in Contents/Resources/PropView. It is copied to
+#    ~/Library/Application Support/PropView/app on first launch and after an update, and runs from there (the
+#    app itself is never written to: that would break its signature).
+#  - in a project folder (developers, the zip): the project is the folder around mac/PropView.app.
+HERE="$(cd "$(dirname "$0")" && pwd)"
 LOG="$HOME/Library/Logs/Goggles/app.log"; mkdir -p "$HOME/Library/Logs/Goggles"
+BUNDLED="$HERE/../Resources/PropView"
+if [ -f "$BUNDLED/mac/menubar_app.py" ]; then
+  REPO="$HOME/Library/Application Support/PropView/app"
+  NEW="$(cat "$BUNDLED/mac/VERSION" 2>/dev/null)"
+  OLD="$(cat "$REPO/mac/VERSION" 2>/dev/null)"
+  if [ ! -f "$REPO/mac/menubar_app.py" ] || [ "$NEW" != "$OLD" ]; then
+    echo "$(date) installing PropView $NEW into $REPO (was: ${OLD:-none})" >> "$LOG"
+    mkdir -p "$REPO" && /usr/bin/ditto "$BUNDLED" "$REPO" && chmod -R u+w "$REPO"
+    xattr -dr com.apple.quarantine "$REPO" 2>/dev/null
+  fi
+else
+  REPO="$(cd "$HERE/../../../.." && pwd)"
+  # moved to /Applications or the Dock? setup.sh records where the project folder is
+  if [ ! -f "$REPO/mac/menubar_app.py" ] && [ -f "$HOME/Library/Application Support/Goggles/repo-path" ]; then
+    REPO="$(cat "$HOME/Library/Application Support/Goggles/repo-path")"
+  fi
+fi
 GUI="$REPO/.venv-gui/bin/python"
 if [ ! -x "$GUI" ]; then
   echo "$(date) .venv-gui missing in $REPO" >> "$LOG"
   ANSWER=$(/usr/bin/osascript \
-    -e 'button returned of (display dialog "PropView is not set up yet.\n\nClick Run setup to open Terminal and install what it needs (takes a few minutes, once)." buttons {"Cancel", "Run setup"} default button "Run setup" with title "PropView")' 2>/dev/null)
-  if [ "$ANSWER" = "Run setup" ]; then
-    Q="'$REPO/mac/setup.sh'"          # single quotes: the folder name has a space
+    -e 'button returned of (display dialog "Welcome to PropView.\n\nThe first start installs what it needs (free tools from Homebrew and Apple) and builds its fast capture. It takes a few minutes, once, in a Terminal window.\n\nWhen Terminal says Setup done, open PropView again." buttons {"Cancel", "Set up now"} default button "Set up now" with title "PropView")' 2>/dev/null)
+  if [ "$ANSWER" = "Set up now" ]; then
+    Q="'$REPO/mac/setup.sh'"          # single quotes: the path has spaces
     /usr/bin/osascript -e 'tell application "Terminal" to activate' \
       -e "tell application \"Terminal\" to do script \"bash $Q\""
   fi
