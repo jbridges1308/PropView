@@ -10,8 +10,9 @@ LOG="$HOME/Library/Logs/Goggles/app.log"; mkdir -p "$HOME/Library/Logs/Goggles"
 BUNDLED="$HERE/../Resources/PropView"
 if [ -f "$BUNDLED/mac/menubar_app.py" ]; then
   REPO="$HOME/Library/Application Support/PropView/app"
-  NEW="$(cat "$BUNDLED/mac/VERSION" 2>/dev/null)"
-  OLD="$(cat "$REPO/mac/VERSION" 2>/dev/null)"
+  # version + build stamp (the publish script writes mac/BUILD): a new download always replaces the copy
+  NEW="$(cat "$BUNDLED/mac/VERSION" "$BUNDLED/mac/BUILD" 2>/dev/null | tr '\n' ' ')"
+  OLD="$(cat "$REPO/mac/VERSION" "$REPO/mac/BUILD" 2>/dev/null | tr '\n' ' ')"
   if [ ! -f "$REPO/mac/menubar_app.py" ] || [ "$NEW" != "$OLD" ]; then
     echo "$(date) installing PropView $NEW into $REPO (was: ${OLD:-none})" >> "$LOG"
     mkdir -p "$REPO" && /usr/bin/ditto "$BUNDLED" "$REPO" && chmod -R u+w "$REPO"
@@ -35,5 +36,11 @@ if [ ! -x "$GUI" ]; then
       -e "tell application \"Terminal\" to do script \"bash $Q\""
   fi
   exit 0
+fi
+# the PropView window needs WebKit for Python (setups from before the window lack it)
+if ! "$GUI" -c 'import WebKit' 2>/dev/null; then
+  /usr/bin/osascript -e 'display notification "Adding the new PropView window (about 30 seconds, once)..." with title "PropView"' 2>/dev/null
+  echo "$(date) installing pyobjc-framework-WebKit" >> "$LOG"
+  "$GUI" -m pip install -q pyobjc-framework-WebKit >> "$LOG" 2>&1
 fi
 exec "$GUI" "$REPO/mac/menubar_app.py" >> "$LOG" 2>&1

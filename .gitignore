@@ -36,3 +36,4 @@ macos-native/sgl-display
 mac/backup-original/
 *-output.txt
 *.zip
+mac/BUILD
