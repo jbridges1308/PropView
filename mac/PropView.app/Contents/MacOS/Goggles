@@ -1,0 +1,21 @@
+#!/bin/bash
+# Goggles.app entry point: runs the dialog app (mac/menubar_app.py) on the GUI Python made by mac/setup.sh.
+REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
+# moved to /Applications or the Dock? setup.sh records where the project folder is
+if [ ! -f "$REPO/mac/menubar_app.py" ] && [ -f "$HOME/Library/Application Support/Goggles/repo-path" ]; then
+  REPO="$(cat "$HOME/Library/Application Support/Goggles/repo-path")"
+fi
+LOG="$HOME/Library/Logs/Goggles/app.log"; mkdir -p "$HOME/Library/Logs/Goggles"
+GUI="$REPO/.venv-gui/bin/python"
+if [ ! -x "$GUI" ]; then
+  echo "$(date) .venv-gui missing in $REPO" >> "$LOG"
+  ANSWER=$(/usr/bin/osascript \
+    -e 'button returned of (display dialog "PropView is not set up yet.\n\nClick Run setup to open Terminal and install what it needs (takes a few minutes, once)." buttons {"Cancel", "Run setup"} default button "Run setup" with title "PropView")' 2>/dev/null)
+  if [ "$ANSWER" = "Run setup" ]; then
+    Q="'$REPO/mac/setup.sh'"          # single quotes: the folder name has a space
+    /usr/bin/osascript -e 'tell application "Terminal" to activate' \
+      -e "tell application \"Terminal\" to do script \"bash $Q\""
+  fi
+  exit 0
+fi
+exec "$GUI" "$REPO/mac/menubar_app.py" >> "$LOG" 2>&1
